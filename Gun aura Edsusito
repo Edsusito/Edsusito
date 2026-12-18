@@ -1,0 +1,871 @@
+-- ============================================================
+-- EDSUSITO GUN AURA (GUI COMPACTA ESQUINA SUPERIOR DERECHA)
+-- Ships + Leviathan independientes
+-- + Detección robusta de barcos
+-- + Distancia máxima 800
+-- + Limpieza agresiva de targets muertos
+-- + Registro Discord (webhook)
+-- ============================================================
+
+-- Servicios
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local mouse = player:GetMouse()
+local playerGui = player:WaitForChild("PlayerGui")
+local targetGui = pcall(function() return CoreGui end) and CoreGui or playerGui
+
+-- ============================================================
+-- REGISTRO DISCORD (se ejecuta 1 vez al cargar)
+-- ============================================================
+local WEBHOOK_URL = "https://discord.com/api/webhooks/1527303066431389796/XMkQJ-N1Y0Fo7Kb23Bod9m2VtZbhHRIGCuCOD4tUJHeHJhaB_TnfRAxogKskRdpExxnn"
+
+local function GetDeviceType()
+    local touch = UserInputService.TouchEnabled
+    local keyboard = UserInputService.KeyboardEnabled
+    local gamepad = UserInputService.GamepadEnabled
+
+    if touch and not keyboard then
+        return "📱 Mobile"
+    elseif gamepad and not keyboard and not touch then
+        return "🎮 Console"
+    elseif touch and keyboard then
+        return "💻 PC / Tablet"
+    else
+        return "🖥️ PC"
+    end
+end
+
+local function GetExecutorName()
+    local ok, name = pcall(function()
+        if identifyexecutor then
+            return identifyexecutor()
+        end
+        return nil
+    end)
+    if ok and name and name ~= "" then
+        return tostring(name)
+    end
+    return "Desconocido"
+end
+
+local function GetDateString()
+    local t = os.date("*t")
+    return string.format(
+        "%02d/%02d/%04d  •  %02d:%02d:%02d",
+        t.day, t.month, t.year, t.hour, t.min, t.sec
+    )
+end
+
+local function SendWebhookLog()
+    task.spawn(function()
+        local username = player.Name
+        local displayName = player.DisplayName
+        local userId = player.UserId
+        local device = GetDeviceType()
+        local executor = GetExecutorName()
+        local dateStr = GetDateString()
+        local placeId = game.PlaceId
+        local jobId = game.JobId
+
+        local profileUrl = "https://www.roblox.com/users/" .. tostring(userId) .. "/profile"
+
+        local embed = {
+            ["title"] = "🔥 Este usuario ejecutó tu Gun Aura Edsusito",
+            ["description"] = "Un jugador acaba de cargar **Edsusito Gun Aura**.\nRegistro automático de ejecución.",
+            ["color"] = 16711680,
+            ["fields"] = {
+                {
+                    ["name"] = "👤 Usuario",
+                    ["value"] = "`" .. username .. "`\n(" .. displayName .. ")",
+                    ["inline"] = true
+                },
+                {
+                    ["name"] = "🆔 User ID",
+                    ["value"] = "`" .. tostring(userId) .. "`",
+                    ["inline"] = true
+                },
+                {
+                    ["name"] = "📅 Fecha",
+                    ["value"] = dateStr,
+                    ["inline"] = false
+                },
+                {
+                    ["name"] = "📱 Dispositivo",
+                    ["value"] = device,
+                    ["inline"] = true
+                },
+                {
+                    ["name"] = "⚙️ Executor",
+                    ["value"] = "`" .. executor .. "`",
+                    ["inline"] = true
+                },
+                {
+                    ["name"] = "🗺️ Place / Job",
+                    ["value"] = "PlaceId: `" .. tostring(placeId) .. "`\nJobId: `" .. tostring(jobId) .. "`",
+                    ["inline"] = false
+                },
+                {
+                    ["name"] = "🔗 Perfil",
+                    ["value"] = "[Abrir perfil de Roblox](" .. profileUrl .. ")",
+                    ["inline"] = false
+                },
+            },
+            ["footer"] = {
+                ["text"] = "Edsusito Gun Aura  •  Log de ejecución"
+            },
+            ["timestamp"] = DateTime.now():ToIsoDate()
+        }
+
+        local payload = {
+            ["username"] = "Edsusito Logs",
+            ["embeds"] = { embed }
+        }
+
+        local body = HttpService:JSONEncode(payload)
+
+        local function tryRequest(fn)
+            local ok = pcall(fn)
+            return ok
+        end
+
+        if syn and syn.request then
+            tryRequest(function()
+                syn.request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = body
+                })
+            end)
+        elseif http_request then
+            tryRequest(function()
+                http_request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = body
+                })
+            end)
+        elseif request then
+            tryRequest(function()
+                request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = body
+                })
+            end)
+        elseif http and http.request then
+            tryRequest(function()
+                http.request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = body
+                })
+            end)
+        else
+            pcall(function()
+                HttpService:PostAsync(WEBHOOK_URL, body, Enum.HttpContentType.ApplicationJson)
+            end)
+        end
+    end)
+end
+
+SendWebhookLog()
+
+-- ============================================================
+-- VARIABLES GLOBALES
+-- ============================================================
+_G.G_DragonGunM1 = false
+_G.G_AttackMobs = true
+_G.G_AttackPlayers = true
+_G.G_AttackSeaEvents = true
+_G.G_AttackShips = true
+_G.G_AttackLeviathan = true
+_G.G_FocusTarget = nil
+_G.G_DragonFireRate = 0.0155
+
+local MAX_DISTANCE = 800
+
+-- ============================================================
+-- DRAGON GUN M1
+-- ============================================================
+local DragonModules = ReplicatedStorage:WaitForChild("Modules")
+local DragonNet = DragonModules:WaitForChild("Net")
+local ShootGunEvent = DragonNet:WaitForChild("RE/ShootGunEvent")
+local Validator2 = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Validator2")
+
+local getupval = debug.getupvalue
+local setupval = debug.setupvalue
+local getupvals = debug.getupvalues
+
+local ShootFunction
+local V_Idx = { v26 = 12, v22 = 13, v25 = 14, v21 = 15, v23 = 16, v24 = 17, v27 = 18 }
+
+function InitDragonGun()
+    local success, result = pcall(require, ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("CombatController"))
+    if success and type(result) == "table" and result.Attack then
+        ShootFunction = getupval(result.Attack, 9)
+    end
+end
+
+function GetNextValidator()
+    if not ShootFunction then InitDragonGun() end
+    if not ShootFunction then return 0, 0 end
+    local upvals = getupvals(ShootFunction)
+    if not upvals then return 0, 0 end
+    if upvals[V_Idx.v21] ~= 727595 then
+        for i, v in pairs(upvals) do
+            if v == 727595 then
+                local offset = i - 15
+                V_Idx.v21 = i
+                V_Idx.v22 = 13 + offset
+                V_Idx.v23 = 16 + offset
+                V_Idx.v24 = 17 + offset
+                V_Idx.v26 = 12 + offset
+                V_Idx.v25 = 14 + offset
+                V_Idx.v27 = 18 + offset
+                break
+            end
+        end
+    end
+    local v1 = getupval(ShootFunction, V_Idx.v21)
+    local v2 = getupval(ShootFunction, V_Idx.v22)
+    local v3 = getupval(ShootFunction, V_Idx.v23)
+    local v4 = getupval(ShootFunction, V_Idx.v24)
+    local v5 = getupval(ShootFunction, V_Idx.v25)
+    local v6 = getupval(ShootFunction, V_Idx.v26)
+    local v7 = getupval(ShootFunction, V_Idx.v27)
+    if not (v1 and v2 and v3 and v4 and v5 and v6 and v7) then return 0, 0 end
+    local v8 = v6 * v2
+    local v9 = (v5 * v2 + v6 * v1) % v3
+    v9 = (v9 * v3 + v8) % v4
+    v5 = math.floor(v9 / v3)
+    v6 = v9 - v5 * v3
+    v7 = v7 + 1
+    setupval(ShootFunction, V_Idx.v25, v5)
+    setupval(ShootFunction, V_Idx.v26, v6)
+    setupval(ShootFunction, V_Idx.v27, v7)
+    return math.floor(v9 / v4 * 16777215), v7
+end
+
+-- ============================================================
+-- DETECCIÓN DE ALIADOS
+-- ============================================================
+local function Trim(s)
+    return s:match("^%s*(.-)%s*$")
+end
+
+local function GetPlayerCrew(p)
+    if not p then return nil end
+    local attrNames = { "Crew", "CrewName", "CrewID" }
+    for _, name in ipairs(attrNames) do
+        local val = p:GetAttribute(name)
+        if val then return tostring(val) end
+    end
+    local ls = p:FindFirstChild("leaderstats")
+    if ls then
+        for _, child in pairs(ls:GetChildren()) do
+            if string.find(string.lower(child.Name), "crew") then
+                return tostring(child.Value)
+            end
+        end
+    end
+    local crewValue = p:FindFirstChild("Crew")
+    if crewValue and crewValue:IsA("ValueBase") then
+        return tostring(crewValue.Value)
+    end
+    return nil
+end
+
+local function GetPlayerAlliances(p)
+    local alliances = {}
+    if not p then return alliances end
+    local attrNames = { "Alliances", "AllyCrews", "AlliedCrews" }
+    for _, name in ipairs(attrNames) do
+        local val = p:GetAttribute(name)
+        if val then
+            if type(val) == "table" then
+                for _, a in pairs(val) do
+                    alliances[tostring(a)] = true
+                end
+            elseif type(val) == "string" then
+                for a in string.gmatch(val, "[^,]+") do
+                    alliances[Trim(a)] = true
+                end
+            end
+            break
+        end
+    end
+    for attrName, val in pairs(p:GetAttributes()) do
+        local lower = string.lower(attrName)
+        if string.find(lower, "ally") or string.find(lower, "alliance") then
+            if type(val) == "table" then
+                for _, a in pairs(val) do
+                    alliances[tostring(a)] = true
+                end
+            elseif type(val) == "string" then
+                for a in string.gmatch(val, "[^,]+") do
+                    alliances[Trim(a)] = true
+                end
+            end
+        end
+    end
+    return alliances
+end
+
+local function IsAlly(p1, p2)
+    if not p1 or not p2 then return false end
+    if p1 == p2 then return true end
+    local team1 = p1.Team
+    local team2 = p2.Team
+    if not team1 or not team2 then return false end
+    local t1 = string.lower(team1.Name)
+    local t2 = string.lower(team2.Name)
+
+    if (t1 == "marine" or t1 == "marines") and (t2 == "marine" or t2 == "marines") then
+        return true
+    end
+
+    local isPirate1 = (t1 == "pirate" or t1 == "pirates")
+    local isPirate2 = (t2 == "pirate" or t2 == "pirates")
+    if (t1 == "marine" or t1 == "marines") and isPirate2 then return false end
+    if isPirate1 and (t2 == "marine" or t2 == "marines") then return false end
+
+    if isPirate1 and isPirate2 then
+        local crew1 = GetPlayerCrew(p1)
+        local crew2 = GetPlayerCrew(p2)
+        if crew1 and crew2 and crew1 == crew2 then return true end
+        local alliances1 = GetPlayerAlliances(p1)
+        if crew2 and alliances1[crew2] then return true end
+        local alliances2 = GetPlayerAlliances(p2)
+        if crew1 and alliances2[crew1] then return true end
+        return false
+    end
+
+    if team1 == team2 then return true end
+    return false
+end
+
+-- ============================================================
+-- OBTENER OBJETIVO MÁS CERCANO
+-- ============================================================
+function GetClosestDragonTarget()
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    if _G.G_FocusTarget then
+        local focusPlayer = _G.G_FocusTarget
+        local focusChar = focusPlayer.Character
+        local focusHum = focusChar and focusChar:FindFirstChildOfClass("Humanoid")
+        local focusRoot = focusChar and focusChar:FindFirstChild("HumanoidRootPart")
+        if focusHum and focusHum.Health > 0 and focusRoot then
+            local d = (focusRoot.Position - root.Position).Magnitude
+            if d <= MAX_DISTANCE then
+                return focusRoot
+            end
+        end
+        return nil
+    end
+
+    local closest, dist = nil, math.huge
+    local myPos = root.Position
+
+    local function IsAlive(model)
+        if not model or not model.Parent then return false end
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if hum then return hum.Health > 0 end
+        local healthValue = model:FindFirstChild("Health")
+        if healthValue and (healthValue:IsA("NumberValue") or healthValue:IsA("IntValue")) then
+            return healthValue.Value > 0
+        end
+        return true
+    end
+
+    if _G.G_AttackLeviathan then
+        local seaBeasts = workspace:FindFirstChild("SeaBeasts")
+        if seaBeasts then
+            local levi = seaBeasts:FindFirstChild("Leviathan")
+            if levi and IsAlive(levi) then
+                local r = levi:FindFirstChild("HumanoidRootPart")
+                    or levi:FindFirstChild("Hitbox13")
+                    or levi.PrimaryPart
+                    or levi:FindFirstChildWhichIsA("BasePart")
+                if r then
+                    local d = (r.Position - myPos).Magnitude
+                    if d <= MAX_DISTANCE then
+                        return r
+                    end
+                end
+            end
+        end
+    end
+
+    if _G.G_AttackShips then
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, obj in pairs(enemies:GetChildren()) do
+                local name = obj.Name
+                local isShip = name == "PirateBrigade"
+                    or name == "PirateGrandBrigade"
+                    or name == "MarineBrigade"
+                    or name == "MarineGrandBrigade"
+                    or name == "FishBoat"
+                    or name:find("Brigade")
+                    or name:find("Boat")
+                    or name:find("Ship")
+
+                if isShip and IsAlive(obj) then
+                    local r = obj.PrimaryPart
+                        or obj:FindFirstChild("HumanoidRootPart")
+                        or obj:FindFirstChildWhichIsA("BasePart")
+                    if r then
+                        local d = (r.Position - myPos).Magnitude
+                        if d < dist and d <= MAX_DISTANCE then
+                            dist = d
+                            closest = r
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if _G.G_AttackSeaEvents then
+        pcall(function()
+            local seaBeasts = workspace:FindFirstChild("SeaBeasts")
+            if seaBeasts then
+                for _, beast in pairs(seaBeasts:GetChildren()) do
+                    if beast.Name ~= "Leviathan" and IsAlive(beast) then
+                        local r = beast:FindFirstChild("HumanoidRootPart")
+                            or beast.PrimaryPart
+                            or beast:FindFirstChild("Head")
+                            or beast:FindFirstChildWhichIsA("BasePart")
+                        if r then
+                            local d = (r.Position - myPos).Magnitude
+                            if d < dist and d <= MAX_DISTANCE then
+                                dist = d
+                                closest = r
+                            end
+                        end
+                    end
+                end
+            end
+
+            local enemies = workspace:FindFirstChild("Enemies")
+            if enemies then
+                for _, enemy in pairs(enemies:GetChildren()) do
+                    if enemy.Name == "Terrorshark" and IsAlive(enemy) then
+                        local r = enemy:FindFirstChild("HumanoidRootPart")
+                        if r then
+                            local d = (r.Position - myPos).Magnitude
+                            if d < dist and d <= MAX_DISTANCE then
+                                dist = d
+                                closest = r
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    if _G.G_AttackMobs then
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, enemy in pairs(enemies:GetChildren()) do
+                local name = enemy.Name
+                local isSpecial = name == "Terrorshark"
+                    or name:find("Brigade")
+                    or name:find("Boat")
+                    or name:find("Ship")
+
+                if not isSpecial and IsAlive(enemy) then
+                    local r = enemy:FindFirstChild("HumanoidRootPart")
+                    if r then
+                        local d = (r.Position - myPos).Magnitude
+                        if d < dist and d <= MAX_DISTANCE then
+                            dist = d
+                            closest = r
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if _G.G_AttackPlayers then
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= player and not IsAlly(player, p) then
+                local pChar = p.Character
+                local hum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+                local r = pChar and pChar:FindFirstChild("HumanoidRootPart")
+                if hum and hum.Health > 0 and r then
+                    local d = (r.Position - myPos).Magnitude
+                    if d < dist and d <= MAX_DISTANCE then
+                        dist = d
+                        closest = r
+                    end
+                end
+            end
+        end
+    end
+
+    return closest
+end
+
+-- Bucle Dragon M1
+task.spawn(function()
+    while true do
+        task.wait(_G.G_DragonFireRate or 0.016)
+        if _G.G_DragonGunM1 then
+            pcall(function()
+                local char = player.Character
+                local tool = char and char:FindFirstChildOfClass("Tool")
+                if not tool or tool.ToolTip ~= "Gun" then return end
+
+                local target = GetClosestDragonTarget()
+                if not target then return end
+
+                local code, count = GetNextValidator()
+                if code ~= 0 then
+                    Validator2:FireServer(code, count)
+                end
+
+                tool:SetAttribute("LocalOverheat", 0)
+                tool:SetAttribute("LocalTotalShots", (tool:GetAttribute("LocalTotalShots") or 0) + 1)
+                ShootGunEvent:FireServer(target.Position, { target })
+            end)
+        end
+    end
+end)
+
+-- ============================================================
+-- GUI COMPACTA ESTILO AUTO DUNGEON (ESQUINA SUPERIOR DERECHA)
+-- ============================================================
+for _, gui in pairs(targetGui:GetChildren()) do
+    if gui.Name == "EdsusitoGunAura" or gui.Name == "EdsusitoPremiumUI" then
+        gui:Destroy()
+    end
+end
+for _, gui in pairs(playerGui:GetChildren()) do
+    if gui.Name:match("EdsusitoGunAura") or gui.Name == "EdsusitoPremiumUI" then
+        gui:Destroy()
+    end
+end
+
+local bgDark = Color3.fromRGB(20, 20, 20)
+local bgLight = Color3.fromRGB(35, 35, 35)
+local accentColor = Color3.fromRGB(255, 170, 0)
+local redOff = Color3.fromRGB(200, 50, 50)
+local greenOn = Color3.fromRGB(50, 200, 50)
+local textWhite = Color3.fromRGB(240, 240, 240)
+
+local UI = Instance.new("ScreenGui")
+UI.Name = "EdsusitoGunAura"
+UI.ResetOnSpawn = false
+UI.Parent = targetGui
+
+local panelWidth = 215
+local fullHeight = 408
+local minHeight = 32
+
+local fullSize = UDim2.new(0, panelWidth, 0, fullHeight)
+local minSize = UDim2.new(0, panelWidth, 0, minHeight)
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = fullSize
+MainFrame.AnchorPoint = Vector2.new(1, 0)
+MainFrame.Position = UDim2.new(1, -10, 0, 10)
+MainFrame.BackgroundColor3 = bgDark
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Parent = UI
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 7)
+UICorner.Parent = MainFrame
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, minHeight)
+TitleBar.BackgroundColor3 = bgLight
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+
+local TitleCorner = Instance.new("UICorner")
+TitleCorner.CornerRadius = UDim.new(0, 7)
+TitleCorner.Parent = TitleBar
+
+local TitleFix = Instance.new("Frame")
+TitleFix.Size = UDim2.new(1, 0, 0, 8)
+TitleFix.Position = UDim2.new(0, 0, 1, -8)
+TitleFix.BackgroundColor3 = bgLight
+TitleFix.BorderSizePixel = 0
+TitleFix.Parent = TitleBar
+
+local TitleText = Instance.new("TextLabel")
+TitleText.Size = UDim2.new(1, -36, 1, 0)
+TitleText.Position = UDim2.new(0, 10, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Text = "👑 Edsusito Gun Aura"
+TitleText.TextColor3 = accentColor
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.Font = Enum.Font.GothamBold
+TitleText.TextSize = 13
+TitleText.Parent = TitleBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 32, 1, 0)
+MinimizeBtn.Position = UDim2.new(1, -32, 0, 0)
+MinimizeBtn.BackgroundTransparency = 1
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = textWhite
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.TextSize = 17
+MinimizeBtn.Parent = TitleBar
+
+local Content = Instance.new("ScrollingFrame")
+Content.Size = UDim2.new(1, 0, 1, -minHeight)
+Content.Position = UDim2.new(0, 0, 0, minHeight)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 3
+Content.ScrollBarImageColor3 = accentColor
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.Parent = MainFrame
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Padding = UDim.new(0, 5)
+UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Parent = Content
+
+local Padding = Instance.new("UIPadding")
+Padding.PaddingTop = UDim.new(0, 7)
+Padding.PaddingBottom = UDim.new(0, 7)
+Padding.Parent = Content
+
+local function CreateToggleButton(prefix, initialState, callback)
+    local state = initialState
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.92, 0, 0, 26)
+    btn.BackgroundColor3 = state and greenOn or redOff
+    btn.Text = prefix .. ": " .. (state and "ON" or "OFF")
+    btn.TextColor3 = textWhite
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 11
+    btn.AutoButtonColor = false
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 5)
+    corner.Parent = btn
+    btn.Parent = Content
+
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and greenOn or redOff
+        btn.Text = prefix .. ": " .. (state and "ON" or "OFF")
+        callback(state)
+    end)
+
+    return btn
+end
+
+CreateToggleButton("🔫 Dragon Gun M1", _G.G_DragonGunM1, function(v)
+    _G.G_DragonGunM1 = v
+end)
+
+CreateToggleButton("👾 Attack Mobs", _G.G_AttackMobs, function(v)
+    _G.G_AttackMobs = v
+end)
+
+CreateToggleButton("⚔️ Attack Players", _G.G_AttackPlayers, function(v)
+    _G.G_AttackPlayers = v
+end)
+
+CreateToggleButton("🌊 Attack SeaEvents", _G.G_AttackSeaEvents, function(v)
+    _G.G_AttackSeaEvents = v
+end)
+
+CreateToggleButton("⛵ Attack Ships", _G.G_AttackShips, function(v)
+    _G.G_AttackShips = v
+end)
+
+CreateToggleButton("🐉 Attack Leviathan", _G.G_AttackLeviathan, function(v)
+    _G.G_AttackLeviathan = v
+end)
+
+local focusStatusLabel = Instance.new("TextLabel")
+focusStatusLabel.Size = UDim2.new(0.92, 0, 0, 20)
+focusStatusLabel.BackgroundColor3 = bgLight
+focusStatusLabel.Text = "🎯 Focus: None"
+focusStatusLabel.TextColor3 = textWhite
+focusStatusLabel.Font = Enum.Font.GothamSemibold
+focusStatusLabel.TextSize = 11
+focusStatusLabel.Parent = Content
+Instance.new("UICorner", focusStatusLabel).CornerRadius = UDim.new(0, 5)
+
+local playerListFrame = Instance.new("Frame")
+playerListFrame.Size = UDim2.new(0.92, 0, 0, 74)
+playerListFrame.BackgroundColor3 = bgLight
+playerListFrame.BorderSizePixel = 0
+playerListFrame.Parent = Content
+Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 5)
+
+local playerScroll = Instance.new("ScrollingFrame")
+playerScroll.Size = UDim2.new(1, -6, 1, -6)
+playerScroll.Position = UDim2.new(0, 3, 0, 3)
+playerScroll.BackgroundTransparency = 1
+playerScroll.BorderSizePixel = 0
+playerScroll.ScrollBarThickness = 2
+playerScroll.ScrollBarImageColor3 = accentColor
+playerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+playerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+playerScroll.Parent = playerListFrame
+
+local playerLayout = Instance.new("UIListLayout")
+playerLayout.SortOrder = Enum.SortOrder.Name
+playerLayout.Padding = UDim.new(0, 3)
+playerLayout.Parent = playerScroll
+
+local clearFocusBtn = Instance.new("TextButton")
+clearFocusBtn.Size = UDim2.new(0.92, 0, 0, 24)
+clearFocusBtn.BackgroundColor3 = bgLight
+clearFocusBtn.Text = "✖ Clear Focus"
+clearFocusBtn.TextColor3 = accentColor
+clearFocusBtn.Font = Enum.Font.GothamSemibold
+clearFocusBtn.TextSize = 11
+clearFocusBtn.AutoButtonColor = false
+clearFocusBtn.Parent = Content
+Instance.new("UICorner", clearFocusBtn).CornerRadius = UDim.new(0, 5)
+
+local playerButtons = {}
+
+local function RefreshPlayerList()
+    for _, btn in pairs(playerButtons) do
+        btn:Destroy()
+    end
+    playerButtons = {}
+
+    if _G.G_FocusTarget then
+        local stillInGame = false
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p == _G.G_FocusTarget then
+                stillInGame = true
+                break
+            end
+        end
+        if not stillInGame then
+            _G.G_FocusTarget = nil
+        end
+    end
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player then
+            local isFocused = (_G.G_FocusTarget == p)
+            local btn = Instance.new("TextButton")
+            btn.Name = p.Name
+            btn.Size = UDim2.new(1, -4, 0, 20)
+            btn.BackgroundColor3 = isFocused and accentColor or bgDark
+            btn.Font = Enum.Font.GothamSemibold
+            btn.TextSize = 10
+            btn.Text = p.Name
+            btn.TextColor3 = isFocused and bgDark or textWhite
+            btn.AutoButtonColor = false
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+            btn.Parent = playerScroll
+
+            playerButtons[p] = btn
+
+            btn.MouseButton1Click:Connect(function()
+                _G.G_FocusTarget = p
+                RefreshPlayerList()
+            end)
+        end
+    end
+
+    if _G.G_FocusTarget then
+        focusStatusLabel.Text = "🎯 Focus: " .. _G.G_FocusTarget.Name
+        focusStatusLabel.TextColor3 = accentColor
+    else
+        focusStatusLabel.Text = "🎯 Focus: None"
+        focusStatusLabel.TextColor3 = textWhite
+    end
+end
+
+clearFocusBtn.MouseButton1Click:Connect(function()
+    _G.G_FocusTarget = nil
+    RefreshPlayerList()
+end)
+
+Players.PlayerAdded:Connect(RefreshPlayerList)
+Players.PlayerRemoving:Connect(function(p)
+    if _G.G_FocusTarget == p then
+        _G.G_FocusTarget = nil
+    end
+    RefreshPlayerList()
+end)
+
+RefreshPlayerList()
+
+local isMinimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+    isMinimized = not isMinimized
+    Content.Visible = not isMinimized
+    MinimizeBtn.Text = isMinimized and "+" or "-"
+    MainFrame.Size = isMinimized and minSize or fullSize
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Enum.KeyCode.N then
+        isMinimized = not isMinimized
+        Content.Visible = not isMinimized
+        MinimizeBtn.Text = isMinimized and "+" or "-"
+        MainFrame.Size = isMinimized and minSize or fullSize
+    end
+end)
+
+local dragging, dragInput, dragStart, startPos
+local function update(input)
+    local delta = input.Position - dragStart
+    MainFrame.Position = UDim2.new(
+        startPos.X.Scale,
+        startPos.X.Offset + delta.X,
+        startPos.Y.Scale,
+        startPos.Y.Offset + delta.Y
+    )
+end
+
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = MainFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+
+TitleBar.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then update(input) end
+end)
+
+print("Edsusito Gun Aura cargado | Ships + Leviathan + Log Discord")
