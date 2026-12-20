@@ -11,10 +11,26 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local localPlayer = Players.LocalPlayer
-local targetGui = pcall(function() return CoreGui end) and CoreGui or localPlayer:WaitForChild("PlayerGui")
-
-if targetGui:FindFirstChild("EdsusitoPremiumUI") then 
-    targetGui.EdsusitoPremiumUI:Destroy() 
+-- Donde poner la interfaz: gethui, CoreGui si este hilo puede tocarlo, o PlayerGui
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+local function CanUse(container)
+    return container ~= nil and pcall(function() return container:GetChildren() end)
+end
+local targetGui = playerGui
+do
+    local hui
+    if typeof(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok then hui = h end
+    end
+    if CanUse(CoreGui) then targetGui = CoreGui
+    elseif CanUse(hui) then targetGui = hui end
+end
+for _, container in ipairs({ targetGui, playerGui }) do
+    pcall(function()
+        local old = container:FindFirstChild("EdsusitoPremiumUI")
+        if old then old:Destroy() end
+    end)
 end
 
 print("◈ Bienvenido, " .. localPlayer.DisplayName .. ". Edsusito Premium cargado correctamente. ◈")
@@ -23,7 +39,7 @@ local character = localPlayer.Character or localPlayer.CharacterAdded:Wait()
 local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
 
 local justDied = false 
-local attackHeight = 20 
+local attackHeight = 30
 local tweenSpeed = 1000
 local multiHitRadius = 200
 local multiTarget = true
@@ -498,7 +514,7 @@ end
 -- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 -- Cada mob es solo del jugador que lo tiene mas cerca (empate: UserId menor),
 -- asi varias cuentas en el mismo servidor no se pelean por los mismos mobs.
-local bringMobs, bringRange, bringMax = true, 200, 10
+local bringMobs, bringRange, bringMax = true, 240, 10
 local bringList = {}
 local frozen = setmetatable({}, { __mode = "k" })
 
@@ -856,21 +872,24 @@ end
 ApplyFPSBoost()
 
 -- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
--- 🎨 INTERFAZ (DISEÑO SOBRIO)
+-- 🎨 INTERFAZ TURQUESA (COMPACTA PARA CELULAR)
 -- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 local UI = Instance.new("ScreenGui")
 UI.Name = "EdsusitoPremiumUI"
 UI.ResetOnSpawn = false
-UI.Parent = targetGui
+UI.DisplayOrder = 50
+if not pcall(function() UI.Parent = targetGui end) then UI.Parent = playerGui end
 
 local C = {
-    Bg = Color3.fromRGB(12, 12, 18), Panel = Color3.fromRGB(18, 18, 26), Row = Color3.fromRGB(23, 23, 33),
-    Line = Color3.fromRGB(38, 36, 58), Accent = Color3.fromRGB(79, 59, 205), Soft = Color3.fromRGB(150, 135, 245),
-    Text = Color3.fromRGB(232, 232, 242), Sub = Color3.fromRGB(116, 116, 142), Off = Color3.fromRGB(44, 44, 62),
-    Danger = Color3.fromRGB(235, 87, 87),
+    Bg = Color3.fromRGB(8, 22, 26), Panel = Color3.fromRGB(12, 33, 39), Row = Color3.fromRGB(16, 43, 51),
+    Line = Color3.fromRGB(30, 82, 92), Accent = Color3.fromRGB(64, 224, 208), Soft = Color3.fromRGB(150, 240, 230),
+    Deep = Color3.fromRGB(20, 150, 150), Text = Color3.fromRGB(232, 251, 249), Sub = Color3.fromRGB(112, 165, 170),
+    Off = Color3.fromRGB(30, 62, 70), Danger = Color3.fromRGB(255, 112, 134), White = Color3.fromRGB(255, 255, 255),
+    Ink = Color3.fromRGB(6, 30, 34),
 }
 local conns = {}
 local order = 0
+local W, FULL_H = 236, 312
 
 local function New(class, props, parent)
     local o = Instance.new(class)
@@ -878,115 +897,184 @@ local function New(class, props, parent)
     o.Parent = parent
     return o
 end
-local function Round(o, r) New("UICorner", { CornerRadius = UDim.new(0, r or 6) }, o) end
-local function Stroke(o) New("UIStroke", { Color = C.Line, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o) end
+local function Round(o, r) New("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
+local function Stroke(o, color, transp) New("UIStroke", { Color = color or C.Line, Thickness = 1, Transparency = transp or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o) end
+local function TurquoiseGradient(o, rot)
+    New("UIGradient", {
+        Rotation = rot or 135,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, C.Soft), ColorSequenceKeypoint.new(0.5, C.Accent), ColorSequenceKeypoint.new(1, C.Deep),
+        }),
+    }, o)
+end
+
+-- Logo "E" propio: una columna y tres barras (la del medio mas corta), con sombra suave
+local function BuildE(parent, color, dx, dy, alpha, s)
+    local holder = New("Frame", {
+        Size = UDim2.fromOffset(20 * s, 22 * s), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, dx, 0.5, dy), BackgroundTransparency = 1,
+    }, parent)
+    local function bar(x, y, w, h)
+        local b = New("Frame", {
+            Size = UDim2.fromOffset(w * s, h * s), Position = UDim2.fromOffset(x * s, y * s), BackgroundColor3 = color,
+            BackgroundTransparency = alpha, BorderSizePixel = 0,
+        }, holder)
+        New("UICorner", { CornerRadius = UDim.new(0, math.max(1, math.floor(2 * s))) }, b)
+    end
+    bar(0, 0, 5, 22)
+    bar(0, 0, 19, 5)
+    bar(0, 8.5, 13, 5)
+    bar(0, 17, 19, 5)
+end
+local function MakeLogo(parent, size, circle)
+    local badge = New("Frame", { Size = UDim2.fromOffset(size, size), BackgroundColor3 = C.White, BorderSizePixel = 0 }, parent)
+    New("UICorner", { CornerRadius = circle and UDim.new(1, 0) or UDim.new(0, math.floor(size * 0.3)) }, badge)
+    TurquoiseGradient(badge, 135)
+    New("UIStroke", { Color = C.White, Thickness = 1, Transparency = 0.7 }, badge)
+    local s = size / 46
+    BuildE(badge, C.Ink, 1 * s, 2 * s, 0.6, s)
+    BuildE(badge, C.White, 0, 0, 0, s)
+    return badge
+end
 
 local MainFrame = New("Frame", {
-    Size = UDim2.new(0, 320, 0, 520), Position = UDim2.new(0.5, -160, 0.5, -260),
+    Size = UDim2.new(0, W, 0, FULL_H), Position = UDim2.new(0.5, -W / 2, 0.5, -FULL_H / 2),
     BackgroundColor3 = C.Bg, BorderSizePixel = 0, Active = true,
 }, UI)
-Round(MainFrame, 10)
-Stroke(MainFrame)
+Round(MainFrame, 14)
+Stroke(MainFrame, C.Line)
 
-local TitleBar = New("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, MainFrame)
-Round(TitleBar, 10)
-New("Frame", { Size = UDim2.new(1, 0, 0, 10), Position = UDim2.new(0, 0, 1, -10), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, TitleBar)
-New("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.Accent, BorderSizePixel = 0, BackgroundTransparency = 0.55 }, TitleBar)
+local TitleBar = New("Frame", { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, MainFrame)
+Round(TitleBar, 14)
+New("Frame", { Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 1, -14), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, TitleBar)
+local TitleLine = New("Frame", { Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, 0), BackgroundColor3 = C.White, BorderSizePixel = 0 }, TitleBar)
+New("UIGradient", {
+    Color = ColorSequence.new(C.Accent, C.Deep),
+    Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }),
+}, TitleLine)
+local Logo = MakeLogo(TitleBar, 30, false)
+Logo.Position = UDim2.new(0, 10, 0.5, -15)
 New("TextLabel", {
-    Size = UDim2.new(1, -90, 0, 24), Position = UDim2.new(0, 16, 0, 6), BackgroundTransparency = 1,
-    Text = "EDSUSITO", TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
+    Size = UDim2.new(1, -112, 0, 18), Position = UDim2.new(0, 48, 0, 6), BackgroundTransparency = 1,
+    Text = "EDSUSITO", TextColor3 = C.Text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
 }, TitleBar)
-New("TextLabel", {
-    Size = UDim2.new(1, -90, 0, 14), Position = UDim2.new(0, 16, 0, 28), BackgroundTransparency = 1,
-    Text = "Auto Dungeon", TextColor3 = C.Sub, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+local StatusLabel = New("TextLabel", {
+    Size = UDim2.new(1, -112, 0, 14), Position = UDim2.new(0, 48, 0, 24), BackgroundTransparency = 1,
+    Text = "Auto Dungeon  ·  Apagado", TextColor3 = C.Sub, Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left,
 }, TitleBar)
 local MinimizeBtn = New("TextButton", {
-    Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -72, 0.5, -14), BackgroundColor3 = C.Row,
-    Text = "-", TextColor3 = C.Text, Font = Enum.Font.GothamBold, TextSize = 18, AutoButtonColor = true,
+    Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -62, 0.5, -13), BackgroundColor3 = C.Row,
+    Text = "-", TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 16, AutoButtonColor = true,
 }, TitleBar)
-Round(MinimizeBtn, 7)
+New("UICorner", { CornerRadius = UDim.new(1, 0) }, MinimizeBtn)
 local CloseBtn = New("TextButton", {
-    Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -38, 0.5, -14), BackgroundColor3 = C.Row,
-    Text = "X", TextColor3 = C.Danger, Font = Enum.Font.GothamBold, TextSize = 14, AutoButtonColor = true,
+    Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -32, 0.5, -13), BackgroundColor3 = C.Row,
+    Text = "X", TextColor3 = C.Danger, Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = true,
 }, TitleBar)
-Round(CloseBtn, 7)
+New("UICorner", { CornerRadius = UDim.new(1, 0) }, CloseBtn)
 
 local Content = New("ScrollingFrame", {
     Size = UDim2.new(1, 0, 1, -48), Position = UDim2.new(0, 0, 0, 48), BackgroundTransparency = 1, BorderSizePixel = 0,
-    ScrollBarThickness = 3, ScrollBarImageColor3 = C.Line, CanvasSize = UDim2.new(0, 0, 0, 0),
+    ScrollBarThickness = 2, ScrollBarImageColor3 = C.Accent, CanvasSize = UDim2.new(0, 0, 0, 0),
     AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, MainFrame)
-New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, Content)
-New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, Content)
+New("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, Content)
+New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12) }, Content)
 
 local function Section(text)
     order += 1
+    local holder = New("Frame", { Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, LayoutOrder = order }, Content)
+    local dot = New("Frame", { Size = UDim2.fromOffset(5, 5), Position = UDim2.new(0, 2, 0.5, -2), BackgroundColor3 = C.Accent, BorderSizePixel = 0 }, holder)
+    New("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
     New("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = text, TextColor3 = C.Sub,
-        Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = order,
-    }, Content)
+        Size = UDim2.new(1, -14, 1, 0), Position = UDim2.new(0, 12, 0, 0), BackgroundTransparency = 1, Text = text,
+        TextColor3 = C.Soft, TextTransparency = 0.25, Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left,
+    }, holder)
 end
 
 local function Row()
     order += 1
-    local row = New("Frame", { Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = C.Row, BorderSizePixel = 0, LayoutOrder = order }, Content)
-    Round(row, 7)
-    Stroke(row)
+    local row = New("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.Row, BorderSizePixel = 0, LayoutOrder = order }, Content)
+    Round(row, 10)
+    Stroke(row, C.Line, 0.5)
     return row
 end
 
-local function RowLabel(row, text)
+local function RowLabel(row, text, w)
     New("TextLabel", {
-        Size = UDim2.new(1, -130, 1, 0), Position = UDim2.new(0, 12, 0, 0), BackgroundTransparency = 1, Text = text,
-        TextColor3 = C.Text, Font = Enum.Font.GothamMedium, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+        Size = UDim2.new(1, -(w or 58), 1, 0), Position = UDim2.new(0, 11, 0, 0), BackgroundTransparency = 1, Text = text,
+        TextColor3 = C.Text, Font = Enum.Font.GothamMedium, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
     }, row)
 end
 
 local function Toggle(label, default, cb)
     local row = Row()
     RowLabel(row, label)
-    local sw = New("Frame", { Size = UDim2.new(0, 38, 0, 20), Position = UDim2.new(1, -50, 0.5, -10), BackgroundColor3 = default and C.Accent or C.Off, BorderSizePixel = 0 }, row)
-    Round(sw, 10)
+    local sw = New("Frame", { Size = UDim2.new(0, 36, 0, 18), Position = UDim2.new(1, -46, 0.5, -9), BackgroundColor3 = default and C.Accent or C.Off, BorderSizePixel = 0 }, row)
+    Round(sw, 9)
     local knob = New("Frame", {
-        Size = UDim2.new(0, 14, 0, 14), Position = default and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), BorderSizePixel = 0,
+        Size = UDim2.new(0, 12, 0, 12), Position = default and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6),
+        BackgroundColor3 = default and C.Ink or C.White, BorderSizePixel = 0,
     }, sw)
-    Round(knob, 7)
+    Round(knob, 6)
     local state = default
     local btn = New("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "" }, row)
-    table.insert(conns, btn.MouseButton1Click:Connect(function()
+    table.insert(conns, btn.Activated:Connect(function()
         state = not state
         TweenService:Create(sw, TweenInfo.new(0.15), { BackgroundColor3 = state and C.Accent or C.Off }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.15), { Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7) }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.15), {
+            Position = state and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6),
+            BackgroundColor3 = state and C.Ink or C.White,
+        }):Play()
         cb(state)
     end))
 end
 
+local function MiniButton(row, text, x, w)
+    local b = New("TextButton", {
+        Size = UDim2.new(0, w or 24, 0, 22), Position = UDim2.new(1, x, 0.5, -11), BackgroundColor3 = C.Panel,
+        Text = text, TextColor3 = C.Accent, Font = Enum.Font.GothamBold, TextSize = 14, AutoButtonColor = true,
+    }, row)
+    Round(b, 7)
+    return b
+end
+
 local function Stepper(label, get, set, minV, maxV, step)
     local row = Row()
-    RowLabel(row, label)
-    local function mk(text, x)
-        return New("TextButton", {
-            Size = UDim2.new(0, 26, 0, 24), Position = UDim2.new(1, x, 0.5, -12), BackgroundColor3 = C.Panel,
-            Text = text, TextColor3 = C.Text, Font = Enum.Font.GothamBold, TextSize = 15, AutoButtonColor = true,
-        }, row)
-    end
-    local minus, plus = mk("-", -112), mk("+", -34)
-    Round(minus, 5)
-    Round(plus, 5)
+    RowLabel(row, label, 112)
+    local minus, plus = MiniButton(row, "-", -108), MiniButton(row, "+", -32)
     local val = New("TextLabel", {
-        Size = UDim2.new(0, 48, 0, 24), Position = UDim2.new(1, -84, 0.5, -12), BackgroundTransparency = 1,
-        Text = tostring(get()), TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 13,
+        Size = UDim2.new(0, 48, 0, 22), Position = UDim2.new(1, -82, 0.5, -11), BackgroundTransparency = 1,
+        Text = tostring(get()), TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 12,
     }, row)
-    table.insert(conns, minus.MouseButton1Click:Connect(function()
+    table.insert(conns, minus.Activated:Connect(function()
         set(math.max(minV, get() - step)); val.Text = tostring(get())
     end))
-    table.insert(conns, plus.MouseButton1Click:Connect(function()
+    table.insert(conns, plus.Activated:Connect(function()
         set(math.min(maxV, get() + step)); val.Text = tostring(get())
     end))
 end
 
-Section("AUTO DUNGEON")
+local function Chooser(label, options, default, cb)
+    local row = Row()
+    RowLabel(row, label, 150)
+    local idx = 1
+    for i, o in ipairs(options) do if o == default then idx = i end end
+    local prev, nxt = MiniButton(row, "<", -142, 22), MiniButton(row, ">", -30, 22)
+    local name = New("TextLabel", {
+        Size = UDim2.new(0, 86, 0, 22), Position = UDim2.new(1, -118, 0.5, -11), BackgroundTransparency = 1,
+        Text = options[idx], TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 11, TextTruncate = Enum.TextTruncate.AtEnd,
+    }, row)
+    local function go(d)
+        idx = (idx - 1 + d) % #options + 1
+        name.Text = options[idx]
+        cb(options[idx])
+    end
+    table.insert(conns, prev.Activated:Connect(function() go(-1) end))
+    table.insert(conns, nxt.Activated:Connect(function() go(1) end))
+end
+
+Section("DUNGEON")
 Toggle("Auto Dungeon", false, function(on)
     autoDungeonActive = on
     if on then
@@ -1001,93 +1089,131 @@ Toggle("Auto Dungeon", false, function(on)
         ClearActiveTween()
     end
 end)
-
-do
-    local row = Row()
-    RowLabel(row, "Arma")
-    local btn = New("TextButton", {
-        Size = UDim2.new(0, 104, 0, 24), Position = UDim2.new(1, -116, 0.5, -12), BackgroundColor3 = C.Panel,
-        Text = selectedWeapon, TextColor3 = C.Soft, Font = Enum.Font.GothamBold, TextSize = 12,
-    }, row)
-    Round(btn, 5)
-    table.insert(conns, btn.MouseButton1Click:Connect(function()
-        currentWeaponIndex = currentWeaponIndex % #weaponOptions + 1
-        selectedWeapon = weaponOptions[currentWeaponIndex]
-        btn.Text = selectedWeapon
-    end))
-end
+Chooser("Arma", weaponOptions, selectedWeapon, function(v) selectedWeapon = v end)
 
 Section("COMBATE")
-Toggle("Bring Mobs (200 studs)", bringMobs, function(on) bringMobs = on end)
-Toggle("Multi-target", multiTarget, function(on) multiTarget = on end)
-Toggle("Auto V3", false, function(on) autoV3Active = on end)
-Toggle("Auto V4", false, function(on) autoV4Active = on end)
+Toggle("Bring Mobs (" .. bringRange .. ")", bringMobs, function(on) bringMobs = on end)
+Toggle("Multi-target (" .. multiHitRadius .. ")", multiTarget, function(on) multiTarget = on end)
+Toggle("Auto V3", autoV3Active, function(on) autoV3Active = on end)
+Toggle("Auto V4", autoV4Active, function(on) autoV4Active = on end)
 
 Section("JEFES")
-Toggle("Void (one-shot a jefes)", voidEnabled, function(on)
+Toggle("Void (one-shot jefes)", voidEnabled, function(on)
     voidEnabled = on
     if on then voidRunning = false; VoidLoop() end
 end)
-Toggle("Void solo en salas de jefe", voidOnlyBoss, function(on) voidOnlyBoss = on end)
+Toggle("Void solo salas de jefe", voidOnlyBoss, function(on) voidOnlyBoss = on end)
 
 Section("RENDIMIENTO")
-Toggle("FPS Boost (reingresa para restaurar)", fpsBoost, function(on)
+Toggle("FPS Boost", fpsBoost, function(on)
     fpsBoost = on
     if on then ApplyFPSBoost() end
 end)
 
 Section("AJUSTES")
-Stepper("Velocidad tween", function() return tweenSpeed end, function(v) tweenSpeed = v end, 100, 5000, 50)
-Stepper("Altura de ataque", function() return attackHeight end, function(v) attackHeight = v end, 10, 100, 5)
+Stepper("Velocidad", function() return tweenSpeed end, function(v) tweenSpeed = v end, 100, 5000, 50)
+Stepper("Altura", function() return attackHeight end, function(v) attackHeight = v end, 10, 100, 5)
 
-local isMinimized = false
-local FULL_H = 520
-table.insert(conns, MinimizeBtn.MouseButton1Click:Connect(function()
-    isMinimized = not isMinimized
-    Content.Visible = not isMinimized
-    MinimizeBtn.Text = isMinimized and "+" or "-"
-    MainFrame.Size = UDim2.new(0, 320, 0, isMinimized and 48 or FULL_H)
-end))
+-- Bolita flotante con la E: al minimizar, la ventana se vuelve esto
+local Bubble = New("TextButton", { Size = UDim2.fromOffset(56, 56), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false, Active = true }, UI)
+local Ring = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, Bubble)
+New("UICorner", { CornerRadius = UDim.new(1, 0) }, Ring)
+local RingStroke = New("UIStroke", { Color = C.Soft, Thickness = 2, Transparency = 0.8 }, Ring)
+local BallBody = MakeLogo(Bubble, 46, true)
+BallBody.AnchorPoint = Vector2.new(0.5, 0.5)
+BallBody.Position = UDim2.fromScale(0.5, 0.5)
+local Dot = New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.new(1, -14, 1, -14), BackgroundColor3 = Color3.fromRGB(92, 120, 126), BorderSizePixel = 0 }, Bubble)
+New("UICorner", { CornerRadius = UDim.new(1, 0) }, Dot)
+New("UIStroke", { Color = C.Bg, Thickness = 2 }, Dot)
 
--- Cerrar: apaga todo y borra la interfaz, como si no se hubiera ejecutado
-table.insert(conns, CloseBtn.MouseButton1Click:Connect(function()
+local function SetMinimized(min)
+    if min then
+        Bubble.Position = MainFrame.Position
+        MainFrame.Visible = false
+        Bubble.Visible = true
+    else
+        MainFrame.Position = Bubble.Position
+        Bubble.Visible = false
+        MainFrame.Visible = true
+    end
+end
+table.insert(conns, MinimizeBtn.Activated:Connect(function() SetMinimized(true) end))
+
+local function Shutdown()
     autoDungeonActive, voidEnabled, bringMobs = false, false, false
     autoV3Active, autoV4Active = false, false
     currentTarget, lastTarget = nil, nil
-    envG.EdsusitoDungeonRun = (tonumber(envG.EdsusitoDungeonRun) or 0) + 1
     ClearActiveTween()
     fpsBoost = false
     StopFPSHooks()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     pcall(function() UI:Destroy() end)
+end
+
+-- X: apaga todo y borra la interfaz, como si no se hubiera ejecutado
+table.insert(conns, CloseBtn.Activated:Connect(function()
+    envG.EdsusitoDungeonRun = (tonumber(envG.EdsusitoDungeonRun) or 0) + 1
+    Shutdown()
 end))
 
-local dragging, dragInput, dragStart, startPos
-table.insert(conns, TitleBar.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = MainFrame.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
-        end)
+-- Arrastre (barra de titulo y bolita). En la bolita, un toque sin arrastrar la abre
+local function MakeDraggable(handle, frame, onTap)
+    local dragging, dragObj, dragStart, startPos, moved = false, nil, nil, nil, false
+    table.insert(conns, handle.InputBegan:Connect(function(input)
+        if dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragObj, moved = true, input, false
+            dragStart, startPos = input.Position, frame.Position
+        end
+    end))
+    table.insert(conns, UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+        if input == dragObj or input.UserInputType == Enum.UserInputType.MouseMovement then
+            local d = input.Position - dragStart
+            if d.Magnitude > 6 then moved = true end
+            if moved then
+                frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            end
+        end
+    end))
+    table.insert(conns, UserInputService.InputEnded:Connect(function(input)
+        if not dragging then return end
+        local sameTouch = (input == dragObj)
+        local sameMouse = dragObj.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1
+        if sameTouch or sameMouse then
+            dragging = false
+            if not moved and onTap then onTap() end
+        end
+    end))
+end
+MakeDraggable(TitleBar, MainFrame, nil)
+MakeDraggable(Bubble, Bubble, function() SetMinimized(false) end)
+
+-- Estado en vivo: titulo, punto verde y pulso de la bolita
+task.spawn(function()
+    local out = true
+    while RunActive() do
+        if autoDungeonActive then
+            local ok, room = pcall(GetCurrentRoomNumber)
+            StatusLabel.Text = "Auto Dungeon  ·  Activo" .. ((ok and room and room > 0) and ("  ·  Sala " .. room) or "")
+            StatusLabel.TextColor3 = C.Accent
+            Dot.BackgroundColor3 = Color3.fromRGB(84, 214, 140)
+            out = not out
+            TweenService:Create(RingStroke, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+                Transparency = out and 0.2 or 0.85,
+            }):Play()
+        else
+            StatusLabel.Text = "Auto Dungeon  ·  Apagado"
+            StatusLabel.TextColor3 = C.Sub
+            Dot.BackgroundColor3 = Color3.fromRGB(92, 120, 126)
+            RingStroke.Transparency = 0.8
+        end
+        task.wait(0.9)
     end
-end))
-table.insert(conns, TitleBar.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
-end))
-table.insert(conns, UserInputService.InputChanged:Connect(function(input)
-    if input == dragInput and dragging then
-        local d = input.Position - dragStart
-        MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-    end
-end))
+end)
 
 -- si se vuelve a ejecutar el script, esta copia se apaga y se borra sola
 task.spawn(function()
     while RunActive() do task.wait(0.5) end
-    autoDungeonActive, voidEnabled, bringMobs, fpsBoost = false, false, false, false
-    StopFPSHooks()
-    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-    pcall(function() UI:Destroy() end)
+    Shutdown()
 end)
